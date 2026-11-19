@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Seismology Office Occupancy</title>
+#sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.kpi{background:var(--inp);border:1px solid var(--bd);border-radius:10px;padding:10px}
+.kpi b{display:block;font-size:22px}
+.kpi span{color:var(--mut);font-size:12px}
+.kpi.bad b{color:var(--full)}
+.ov{grid-column:1/-1;color:var(--mut);font-size:12px}
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
 --bg:#000000;--card:#191919;--tx:#f1f1f1;--mut:#a1a1a1;--bd:#353535;--acc:#f1f1f1;--inp:#252525;--full:#ff4d4f;--part:#ff9f43;--free:#3fc477}
@@ -66,6 +72,7 @@ select[data-f="status"]{padding-left:6px;font-weight:500}
   <label for="end">Last month displayed</label>
   <input type="month" id="end" style="width:auto">
  </div>
+<section class="card" id="sum"></section>
  <div id="app"></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -328,7 +335,31 @@ const statusOptions=v=>{
     return '<option value=""'+(v===''?' selected':'')+'>—</option>'
         +l.map(n=>`<option value="${esc(n)}" ${v===n?'selected':''}>${esc(n)}</option>`).join('');
 };
-
+function globalSummary(){
+  let places=0,f=0,t=0,free=0;
+  const over=[],avail=[],byStatus={};
+  S.bureaux.forEach(b=>{
+    const c=counts(b,today),n=c.f+c.t,nm=b.name||'(unnamed)';
+    places+=b.places;f+=c.f;t+=c.t;free+=c.free;
+    if(n>b.places)over.push(`${nm} (+${n-b.places})`);
+    else if(c.free>0)avail.push(`${nm} (${c.free})`);
+    b.people.forEach(p=>{
+      if(active(p,today)){const k=p.status||'—';byStatus[k]=(byStatus[k]||0)+1;}
+    });
+  });
+  const n=f+t, pct=places?Math.round(n/places*100):0;
+  const st=Object.entries(byStatus).map(([k,v])=>`${esc(k)}: ${v}`).join(' · ')||'—';
+  $('#sum').innerHTML=`
+    <div class="kpi"><b>${S.bureaux.length}</b><span>Offices</span></div>
+    <div class="kpi"><b>${n} / ${places}</b><span>People / capacity today</span></div>
+    <div class="kpi"><b>${pct}%</b><span>Occupancy</span></div>
+    <div class="kpi"><b>${f} · ${t}</b><span>Full-time · Part-time</span></div>
+    <div class="kpi"><b>${free}</b><span>Available spaces</span></div>
+    <div class="kpi ${over.length?'bad':''}"><b>${over.length}</b><span>Over capacity</span></div>
+    <div class="ov">By position: ${st}</div>
+    ${over.length?`<div class="ov warn">Over capacity: ${over.map(esc).join(', ')}</div>`:''}
+    ${avail.length?`<div class="ov">Spaces available in: ${avail.map(esc).join(', ')}</div>`:''}`;
+}
 function card(b){
     return `<section class="card" data-b="${b.id}">
         <div class="hd">
@@ -405,16 +436,18 @@ function syncPeople(b){
 }
 
 function render(){
-    S.bureaux.forEach(syncPeople);
-    $('#end').value=S.end;
-    $('#app').innerHTML=S.bureaux.map(card).join('')
-        ||'<p class="ok">No offices added yet.</p>';
+  S.bureaux.forEach(syncPeople);
+  $('#end').value=S.end;
+  $('#app').innerHTML=S.bureaux.map(card).join('')
+    ||'<p class="ok">No offices added yet.</p>';
+  globalSummary();            // ← ajouté
 }
 
 function refresh(b){
-    const c=document.querySelector(`[data-b="${b.id}"]`);
-    c.querySelector('.ch').innerHTML=chart(b);
-    c.querySelector('.sum').innerHTML=summary(b);
+  const c=document.querySelector(`[data-b="${b.id}"]`);
+  c.querySelector('.ch').innerHTML=chart(b);
+  c.querySelector('.sum').innerHTML=summary(b);
+  globalSummary();            // ← ajouté
 }
 
 const app=$('#app');
