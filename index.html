@@ -65,7 +65,7 @@ select[data-f="status"]{padding-left:6px;font-weight:500}
 <main>
  <div class="top">
     <h1>🏢 Seismology Office Occupancy</h1>
-    <span class="ok" id="st"></span>
+    <span><button id="lock"></button> <span class="ok" id="st"></span></span>
  </div>
  <div class="tools">
   <button class="pri" data-act="addB">+ Add an office</button>
@@ -88,17 +88,20 @@ function defaultEnd(){
 
 let S={start:ym(new Date(now.getFullYear(),now.getMonth()-6,1)),end:defaultEnd(),bureaux:[]};
 let dirty=false, timer=null, sb=null, lastSynced=null, lastRemoteSnapshot=null, shareToken=null, connectError='Not connected', statusWarning='';
+let pwd=null, editable=false;
+try{pwd=sessionStorage.getItem('office_pwd');}catch(e){}
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const setStatus=t=>$('#st').textContent=t;
 
 /* ---------- Supabase storage ---------- */
 async function officeApi(action,payload={}){
-    const {data,error}=await sb.rpc('office_api',{p_token:shareToken,p_action:action,p_payload:payload});
+    const {data,error}=await sb.rpc('office_api',{p_token:shareToken,p_action:action,p_payload:payload,p_password:pwd});
     if(error)throw error;
     return data;
 }
 
 function persist(){
+    if(!editable)return;
     if(!sb){setStatus(connectError+' — changes will not be saved');return;}
     dirty=true;
     setStatus('Pending changes…');
@@ -122,6 +125,7 @@ function currentMaps(){
 }
 
 async function syncState(){
+    if(!sb||!editable)return;
     timer=null;
     if(!sb)return;
     const nowState=currentMaps(), old=lastSynced||{offices:new Map(),people:new Map()};
@@ -139,6 +143,7 @@ async function syncState(){
         dirty=!!timer;
         setStatus(dirty?'Pending changes…':(statusWarning||'Synced ✓'));
     }catch(e){
+        if(/forbidden/i.test((e&&e.message)||'')){lockEditing();return;}
         console.error(e);
         setStatus('Sync error — retrying…');
         dirty=true;
@@ -193,7 +198,7 @@ async function loadSharedState(data=null){
 
     if(changed)render();   // no redraw when the data is just the echo of our own save
 
-    if(pending){           // empty slots / ordering still to be written back to the database
+    if(pending&&editable){           // empty slots / ordering still to be written back to the database
         dirty=true;
         if(!timer)timer=setTimeout(syncState,1500);
         setStatus('Pending changes…');
@@ -219,6 +224,7 @@ async function initShared(){
             global:{fetch:(u,o={})=>fetch(u,{...o,keepalive:true})}
         });
         await loadSharedState();
+        if(pwd){const p=pwd;pwd=null;await unlock(p);}
         setStatus('Shared database connected ✓');
         setInterval(pollSharedState,4000);
     }catch(e){
@@ -441,6 +447,7 @@ function render(){
   $('#app').innerHTML=S.bureaux.map(card).join('')
     ||'<p class="ok">No offices added yet.</p>';
   globalSummary();            // ← ajouté
+  applyMode();
 }
 
 function refresh(b){
@@ -557,6 +564,33 @@ function flushNow(){
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow();});
 window.addEventListener('pagehide',flushNow);
 
+function applyMode(){
+  $('#lock').textContent=editable?'🔓 Editing (click to lock)':'🔒 Unlock to edit';
+  document.querySelector('[data-act="addB"]').disabled=!editable;
+  $('#app').querySelectorAll('input,select,button').forEach(el=>el.disabled=!editable);
+}
+async function unlock(p){
+  try{
+    const {data,error}=await sb.rpc('office_api',{p_token:shareToken,p_action:'check',p_payload:{},p_password:p});
+    if(error||data!==true)return false;
+    pwd=p;editable=true;
+    try{sessionStorage.setItem('office_pwd',p);}catch(e){}
+    applyMode();
+    await loadSharedState();
+    return true;
+  }catch(e){return false;}
+}
+function lockEditing(){
+  pwd=null;editable=false;clearTimeout(timer);timer=null;dirty=false;
+  try{sessionStorage.removeItem('office_pwd');}catch(e){}
+  render();setStatus('Read-only');
+}
+$('#lock').addEventListener('click',async()=>{
+  if(editable){lockEditing();return;}
+  const p=prompt('Password to edit:');
+  if(p&&!(await unlock(p)))alert('Wrong password');
+});
+    
 render();
 initShared();
 </script>
