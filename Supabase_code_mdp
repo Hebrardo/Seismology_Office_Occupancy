@@ -1,3 +1,7 @@
+/* Ce fichier est à faire tourner sur le SQL Editor de Supabase afin de modifier le mot de passe.
+Il suffit de changer dans le code (ligne 17 : 'CHOISIS_UN_MOT_DE_PASSE_LONG'
+*/
+
 create extension if not exists pgcrypto;
 
 -- ancienne fonction → privée (vérifie bien sa signature avec \df office_api)
