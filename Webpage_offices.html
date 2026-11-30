@@ -4,12 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Seismology Office Occupancy</title>
-#sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
-.kpi{background:var(--inp);border:1px solid var(--bd);border-radius:10px;padding:10px}
-.kpi b{display:block;font-size:22px}
-.kpi span{color:var(--mut);font-size:12px}
-.kpi.bad b{color:var(--full)}
-.ov{grid-column:1/-1;color:var(--mut);font-size:12px}
+#sum{padding:16px}
+.g-top{display:flex;flex-wrap:wrap;gap:16px 28px;align-items:center;justify-content:space-between}
+.g-main{display:flex;align-items:center;gap:14px}
+.g-pct{font-size:44px;font-weight:700;line-height:1;letter-spacing:-1px}
+.g-pct small{font-size:20px;color:var(--mut);margin-left:2px}
+.g-sub{color:var(--mut);font-size:12px;line-height:1.5}
+.g-sub b{color:var(--tx);font-size:14px}
+.g-stats{display:flex;gap:22px;flex-wrap:wrap}
+.g-stats div{display:flex;flex-direction:column}
+.g-stats b{font-size:20px;line-height:1.2}
+.g-stats span{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.g-bar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:var(--inp);margin:14px 0 4px}
+.g-bar i{display:block;height:100%}
+.g-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid var(--bd)}
+.g-row + .g-row{margin-top:8px;padding-top:0;border-top:0}
+.g-lbl{color:var(--mut);font-size:12px;min-width:110px}
+.chip{display:inline-flex;gap:6px;align-items:center;background:var(--inp);border:1px solid var(--bd);border-radius:999px;padding:2px 10px;font-size:12px}
+.chip b{font-weight:700}
+.chip.free{border-color:var(--free)}
+.chip.free b{color:var(--free)}
+.chip.over{border-color:var(--full);color:var(--full)}
+.chip.over b{color:var(--full)}
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
 --bg:#000000;--card:#191919;--tx:#f1f1f1;--mut:#a1a1a1;--bd:#353535;--acc:#f1f1f1;--inp:#252525;--full:#ff4d4f;--part:#ff9f43;--free:#3fc477}
@@ -347,24 +363,38 @@ function globalSummary(){
   S.bureaux.forEach(b=>{
     const c=counts(b,today),n=c.f+c.t,nm=b.name||'(unnamed)';
     places+=b.places;f+=c.f;t+=c.t;free+=c.free;
-    if(n>b.places)over.push(`${nm} (+${n-b.places})`);
-    else if(c.free>0)avail.push(`${nm} (${c.free})`);
+    if(n>b.places)over.push([nm,n-b.places]);
+    else if(c.free>0)avail.push([nm,c.free]);
     b.people.forEach(p=>{
       if(active(p,today)){const k=p.status||'—';byStatus[k]=(byStatus[k]||0)+1;}
     });
   });
   const n=f+t, pct=places?Math.round(n/places*100):0;
-  const st=Object.entries(byStatus).map(([k,v])=>`${esc(k)}: ${v}`).join(' · ')||'—';
+  const total=Math.max(places,n)||1, w=v=>(v/total*100).toFixed(2)+'%';
+  const chips=(arr,cls)=>arr.map(([k,v])=>`<span class="chip ${cls}">${esc(k)} <b>${v}</b></span>`).join('');
+  const st=Object.entries(byStatus).sort((a,b)=>b[1]-a[1]);
+
   $('#sum').innerHTML=`
-    <div class="kpi"><b>${S.bureaux.length}</b><span>Offices</span></div>
-    <div class="kpi"><b>${n} / ${places}</b><span>People / capacity today</span></div>
-    <div class="kpi"><b>${pct}%</b><span>Occupancy</span></div>
-    <div class="kpi"><b>${f} · ${t}</b><span>Full-time · Part-time</span></div>
-    <div class="kpi"><b>${free}</b><span>Available spaces</span></div>
-    <div class="kpi ${over.length?'bad':''}"><b>${over.length}</b><span>Over capacity</span></div>
-    <div class="ov">By position: ${st}</div>
-    ${over.length?`<div class="ov warn">Over capacity: ${over.map(esc).join(', ')}</div>`:''}
-    ${avail.length?`<div class="ov">Spaces available in: ${avail.map(esc).join(', ')}</div>`:''}`;
+    <div class="g-top">
+      <div class="g-main">
+        <div class="g-pct">${pct}<small>%</small></div>
+        <div class="g-sub">occupancy today<br><b>${n}</b> / ${places} spaces</div>
+      </div>
+      <div class="g-stats">
+        <div><b>${S.bureaux.length}</b><span>Offices</span></div>
+        <div><b>${f}</b><span>Full-time</span></div>
+        <div><b>${t}</b><span>Part-time</span></div>
+        <div><b>${free}</b><span>Available</span></div>
+      </div>
+    </div>
+    <div class="g-bar" title="Full-time ${f} · Part-time ${t} · Available ${free}">
+      <i style="width:${w(f)};background:var(--full)"></i>
+      <i style="width:${w(t)};background:var(--part)"></i>
+      <i style="width:${w(free)};background:var(--free)"></i>
+    </div>
+    ${over.length?`<div class="g-row"><span class="g-lbl warn">Over capacity</span>${chips(over.map(([k,v])=>[k,'+'+v]),'over')}</div>`:''}
+    ${st.length?`<div class="g-row"><span class="g-lbl">By position</span>${chips(st,'')}</div>`:''}
+    ${avail.length?`<div class="g-row"><span class="g-lbl">Spaces available</span>${chips(avail,'free')}</div>`:''}`;
 }
 function card(b){
     return `<section class="card" data-b="${b.id}">
