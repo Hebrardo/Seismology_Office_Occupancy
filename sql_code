@@ -1,0 +1,35 @@
+create extension if not exists pgcrypto;
+
+-- ancienne fonction → privée (vérifie bien sa signature avec \df office_api)
+alter function public.office_api(text,text,jsonb) rename to office_api_inner;
+revoke execute on function public.office_api_inner(text,text,jsonb) from public, anon, authenticated;
+
+-- mot de passe (hashé, inaccessible depuis le navigateur)
+create table if not exists public.office_auth(
+  id int primary key default 1 check (id=1),
+  pwd_hash text not null
+);
+alter table public.office_auth enable row level security;  -- aucune policy = fermé
+insert into public.office_auth(pwd_hash)
+values (extensions.crypt('CHOISIS_UN_MOT_DE_PASSE_LONG', extensions.gen_salt('bf')))
+on conflict (id) do update set pwd_hash = excluded.pwd_hash;
+
+-- nouvelle fonction publique
+create or replace function public.office_api(
+  p_token text, p_action text, p_payload jsonb default '{}'::jsonb, p_password text default null)
+returns jsonb
+language plpgsql security definer set search_path = public, extensions
+as $$
+declare ok boolean;
+begin
+  if p_action = 'load' then
+    return public.office_api_inner(p_token, p_action, p_payload);
+  end if;
+  select (pwd_hash = crypt(coalesce(p_password,''), pwd_hash)) into ok
+    from public.office_auth where id = 1;
+  if p_action = 'check' then return to_jsonb(coalesce(ok,false)); end if;
+  if not coalesce(ok,false) then raise exception 'forbidden'; end if;
+  return public.office_api_inner(p_token, p_action, p_payload);
+end $$;
+
+grant execute on function public.office_api(text,text,jsonb,text) to anon, authenticated;
